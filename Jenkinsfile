@@ -49,13 +49,56 @@ pipeline {
 
         stage('Deploy to Amazon EKS') {
             steps {
-                sh """
-                    aws eks update-kubeconfig --name ${CLUSTER} --region ${AWS_REGION}
+                withCredentials([string(credentialsId: 'k8s-deployer-token', variable: 'K8S_TOKEN')]) {
+                    sh '''
+                        set -e
+                        set +x
 
-                    kubectl set image deployment/ui ui=${ECR_REPO}:${BUILD_NUMBER} -n retail
+                        EKS_ENDPOINT=$(aws eks describe-cluster \
+                            --name "$CLUSTER" \
+                            --region "$AWS_REGION" \
+                            --query "cluster.endpoint" \
+                            --output text)
 
-                    kubectl rollout status deployment/ui -n retail --timeout=180s
-                """
+                        EKS_CA=$(aws eks describe-cluster \
+                            --name "$CLUSTER" \
+                            --region "$AWS_REGION" \
+                            --query "cluster.certificateAuthority.data" \
+                            --output text)
+
+                        KUBECONFIG_FILE=$(mktemp)
+                        trap 'rm -f "$KUBECONFIG_FILE"' EXIT
+
+                        cat > "$KUBECONFIG_FILE" <<EOF
+apiVersion: v1
+kind: Config
+clusters:
+- cluster:
+    server: ${EKS_ENDPOINT}
+    certificate-authority-data: ${EKS_CA}
+  name: retail-store
+contexts:
+- context:
+    cluster: retail-store
+    user: jenkins-deployer
+    namespace: retail
+  name: jenkins-deployer-context
+current-context: jenkins-deployer-context
+users:
+- name: jenkins-deployer
+  user:
+    token: ${K8S_TOKEN}
+EOF
+
+                        export KUBECONFIG="$KUBECONFIG_FILE"
+
+                        echo "Deploying image to Kubernetes..."
+                        kubectl set image deployment/ui ui="${ECR_REPO}:${BUILD_NUMBER}" -n retail
+
+                        echo "Waiting for deployment rollout..."
+                        kubectl rollout status deployment/ui -n retail --timeout=180s
+                    '''
+                }
             }
         }
     }
