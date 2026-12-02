@@ -24,7 +24,15 @@ pipeline {
 
         stage('Trivy Security Scan') {
             steps {
-                sh "trivy image --severity HIGH,CRITICAL --exit-code 0 ${env.ECR_REPO}:${BUILD_NUMBER}"
+                sh """
+                    TRIVY_TMPDIR="/var/lib/jenkins/trivy-tmp-${BUILD_NUMBER}"
+                    mkdir -p "\$TRIVY_TMPDIR"
+                    trap 'rm -rf "\$TRIVY_TMPDIR"' EXIT
+
+                    export TMPDIR="\$TRIVY_TMPDIR"
+
+                    trivy image --severity HIGH,CRITICAL --exit-code 0 ${env.ECR_REPO}:${BUILD_NUMBER}
+                """
             }
         }
 
