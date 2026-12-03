@@ -22,8 +22,6 @@ resource "aws_eks_addon" "adot" {
     RoleVersion        = try(kubernetes_role_v1.adot.metadata[0].resource_version, ""),
     ClusterRoleVersion = try(kubernetes_cluster_role_v1.adot.metadata[0].resource_version, "")
   }
-
-  depends_on = [module.eks_blueprints_addons]
 }
 
 resource "kubernetes_role_v1" "adot" {
@@ -301,3 +299,4 @@ locals {
 }
 EOF
 }
+

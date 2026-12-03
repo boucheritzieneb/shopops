@@ -1,0 +1,15 @@
+{
+    "commands":  [
+                     "echo SYSTEM",
+                     "uptime",
+                     "free -h",
+                     "df -h /",
+                     "systemctl is-active jenkins",
+                     "systemctl is-active docker",
+                     "sudo -u jenkins -H bash -lc \u0027whoami; aws --version; aws sts get-caller-identity\u0027",
+                     "sudo -u jenkins -H bash -lc \u0027docker version\u0027",
+                     "sudo -u jenkins -H bash -lc \u0027trivy --version\u0027",
+                     "sudo -u jenkins -H bash -lc \u0027kubectl version --client\u0027",
+                     "sudo -u jenkins -H bash -lc \u0027aws eks describe-cluster --name retail-store --region us-east-1 --query cluster.status --output text\u0027"
+                 ]
+}

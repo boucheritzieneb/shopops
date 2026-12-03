@@ -1,0 +1,6 @@
+{
+  "env": {
+    "ENABLE_POD_ENI": "false",
+    "POD_SECURITY_GROUP_ENFORCING_MODE": "standard"
+  }
+}

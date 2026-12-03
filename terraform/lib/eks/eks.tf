@@ -1,7 +1,5 @@
 module "eks_cluster" {
-  source  = "terraform-aws-modules/eks/aws"
-  version = "~> 19.9"
-
+  source = "./eks-module"
   providers = {
     kubernetes = kubernetes.cluster
   }
@@ -9,6 +7,10 @@ module "eks_cluster" {
   cluster_name                   = var.environment_name
   cluster_version                = var.cluster_version
   cluster_endpoint_public_access = true
+  enable_irsa = false
+  create_iam_role                = false
+  kms_key_administrators         = ["arn:aws:iam::902451943028:root"]
+  iam_role_arn                   = "arn:aws:iam::902451943028:role/LabRole"
 
   cluster_addons = {
     vpc-cni = {
@@ -16,7 +18,7 @@ module "eks_cluster" {
       most_recent    = true
       configuration_values = jsonencode({
         env = {
-          ENABLE_POD_ENI                    = "true"
+          ENABLE_POD_ENI                    = "false"
           POD_SECURITY_GROUP_ENFORCING_MODE = "standard"
         }
       })
@@ -30,35 +32,30 @@ module "eks_cluster" {
 
   eks_managed_node_groups = {
     node_group_1 = {
-      name                 = "managed-nodegroup-1"
-      instance_types       = ["m5.large"]
-      subnet_ids           = [var.subnet_ids[0]]
-      force_update_version = true
+      name                   = "managed-nodegroup-1"
+      create_iam_role        = false
+      kms_key_administrators = ["arn:aws:iam::902451943028:root"]
+      iam_role_arn           = "arn:aws:iam::902451943028:role/LabRole"
+      instance_types         = ["t3.medium"]
+      subnet_ids             = [var.subnet_ids[0]]
+      force_update_version   = true
 
       min_size     = 1
-      max_size     = 3
+      max_size     = 1
       desired_size = 1
     }
 
     node_group_2 = {
-      name                 = "managed-nodegroup-2"
-      instance_types       = ["m5.large"]
-      subnet_ids           = [var.subnet_ids[1]]
-      force_update_version = true
+      name                   = "managed-nodegroup-2"
+      create_iam_role        = false
+      kms_key_administrators = ["arn:aws:iam::902451943028:root"]
+      iam_role_arn           = "arn:aws:iam::902451943028:role/LabRole"
+      instance_types         = ["t3.medium"]
+      subnet_ids             = [var.subnet_ids[1]]
+      force_update_version   = true
 
       min_size     = 1
-      max_size     = 3
-      desired_size = 1
-    }
-
-    node_group_3 = {
-      name                 = "managed-nodegroup-3"
-      instance_types       = ["m5.large"]
-      subnet_ids           = [var.subnet_ids[2]]
-      force_update_version = true
-
-      min_size     = 1
-      max_size     = 3
+      max_size     = 1
       desired_size = 1
     }
   }
@@ -136,37 +133,17 @@ resource "aws_security_group_rule" "istio_webhook" {
   security_group_id = module.eks_cluster.node_security_group_id
 }
 
-module "eks_blueprints_addons" {
-  source  = "aws-ia/eks-blueprints-addons/aws"
-  version = "~> 1.0"
-
-  cluster_name      = module.eks_cluster.cluster_name
-  cluster_endpoint  = module.eks_cluster.cluster_endpoint
-  cluster_version   = module.eks_cluster.cluster_version
-  oidc_provider_arn = module.eks_cluster.oidc_provider_arn
-
-  enable_aws_load_balancer_controller = true
-  enable_cert_manager                 = true
-}
-
-resource "time_sleep" "addons" {
-  create_duration  = "30s"
-  destroy_duration = "30s"
-
-  depends_on = [
-    module.eks_blueprints_addons
-  ]
-}
-
 resource "null_resource" "cluster_blocker" {
   depends_on = [
     module.eks_cluster
   ]
 }
 
+
+
 resource "null_resource" "addons_blocker" {
-  depends_on = [
-    time_sleep.addons,
-    aws_eks_addon.adot
-  ]
+  triggers = {
+    cluster_name = module.eks_cluster.cluster_name
+  }
+  depends_on = [module.eks_cluster]
 }

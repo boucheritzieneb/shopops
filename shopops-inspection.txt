@@ -1,0 +1,1795 @@
+﻿**********************
+Windows PowerShell transcript start
+Start time: 20261201135710
+Username: DESKTOP-PVUGK35\lenovo
+RunAs User: DESKTOP-PVUGK35\lenovo
+Configuration Name: 
+Machine: DESKTOP-PVUGK35 (Microsoft Windows NT 10.0.22621.0)
+Host Application: C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe
+Process ID: 2484
+PSVersion: 5.1.22621.4249
+PSEdition: Desktop
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.22621.4249
+BuildVersion: 10.0.22621.4249
+CLRVersion: 4.0.30319.42000
+WSManStackVersion: 3.0
+PSRemotingProtocolVersion: 2.3
+SerializationVersion: 1.1.0.1
+**********************
+Transcript started, output file is .\shopops-inspection.txt
+PS C:\ShopOps\shopops> function Section($name) {
+    Write-Host "`n========== $name ==========" -ForegroundColor Cyan
+}
+PS C:\ShopOps\shopops> function Check($name, [scriptblock]$command) {
+    Section $name
+    try {
+        & $command 2>&1
+    }
+    catch {
+        Write-Host "INSPECTION ERROR: $_" -ForegroundColor Yellow
+    }
+}
+PS C:\ShopOps\shopops> # 1. LOCAL TOOLS
+PS C:\ShopOps\shopops> Check "TOOL VERSIONS" {
+    kubectl version --client
+    helm version
+    helmfile --version
+    aws --version
+}
+
+========== TOOL VERSIONS ==========
+
+
+PS C:\ShopOps\shopops> TerminatingError(): "The term 'helmfile' is not recognized as the name of a cmdlet, function, script file, or operable program. Check the spelling of the name, or if a path was included, verify that the path is correct and try again."
+INSPECTION ERROR: The term 'helmfile' is not recognized as the name of a cmdlet, function, script file, or operable program. Check the spelling of the name, or if a path was included, verify that the path is correct and try again.
+PS C:\ShopOps\shopops> # 2. AWS IDENTITY AND EKS
+PS C:\ShopOps\shopops> Check "AWS IDENTITY" {
+    aws sts get-caller-identity
+}
+
+========== AWS IDENTITY ==========
+
+PS C:\ShopOps\shopops> Check "EKS CLUSTER" {
+    aws eks describe-cluster `
+        --name retail-store `
+        --region us-east-1 `
+        --query "cluster.{Name:name,Status:status,Version:version,Endpoint:endpoint,Vpc:resourcesVpcConfig.vpcId}" `
+        --output table
+}
+
+========== EKS CLUSTER ==========
+
+PS C:\ShopOps\shopops> # 3. KUBERNETES LIVE STATE
+PS C:\ShopOps\shopops> Check "KUBECTL CONTEXT" {
+    kubectl config current-context
+    kubectl cluster-info
+}
+
+========== KUBECTL CONTEXT ==========
+
+
+PS C:\ShopOps\shopops> Check "KUBERNETES NODES" {
+    kubectl get nodes -o wide
+}
+
+========== KUBERNETES NODES ==========
+
+PS C:\ShopOps\shopops> Check "NAMESPACES" {
+    kubectl get namespaces
+}
+
+========== NAMESPACES ==========
+
+PS C:\ShopOps\shopops> Check "RETAIL WORKLOADS" {
+    kubectl get deployments,statefulsets,pods,services,ingress,pvc -n retail -o wide
+}
+
+========== RETAIL WORKLOADS ==========
+
+PS C:\ShopOps\shopops> Check "ALL HELM RELEASES" {
+    helm list --all-namespaces
+}
+
+========== ALL HELM RELEASES ==========
+
+PS C:\ShopOps\shopops> # 4. HELMFILE CONFIGURATION
+PS C:\ShopOps\shopops> Check "HELMFILE ROOT CONFIGURATION" {
+    Get-Content .\src\app\helmfile.yaml
+}
+
+========== HELMFILE ROOT CONFIGURATION ==========
+releases:
+  - name: "catalog"
+    namespace: "default"
+    chart: ../catalog/chart
+    wait: true
+    values:
+      - templates/components.yaml.gotmpl
+      - templates/catalog.yaml.gotmpl
+      - app:
+          persistence:
+            provider: mysql
+        mysql:
+          create: true
+
+  - name: "carts"
+    namespace: "default"
+    chart: ../cart/chart
+    wait: true
+    values:
+      - templates/components.yaml.gotmpl
+      - templates/carts.yaml.gotmpl
+      - app:
+          persistence:
+            provider: dynamodb
+        dynamodb:
+          create: true
+
+  - name: "orders"
+    namespace: "default"
+    chart: ../orders/chart
+    wait: true
+    values:
+      - templates/components.yaml.gotmpl
+      - templates/orders.yaml.gotmpl
+      - app:
+          persistence:
+            provider: postgres
+          messaging:
+            provider: rabbitmq
+        postgresql:
+          create: true
+        rabbitmq:
+          create: true
+
+  - name: "checkout"
+    namespace: "default"
+    chart: ../checkout/chart
+    wait: true
+    values:
+      - templates/components.yaml.gotmpl
+      - templates/checkout.yaml.gotmpl
+      - app:
+          persistence:
+            provider: redis
+          endpoints:
+            orders: http://orders:80
+        redis:
+          create: true
+
+  - name: "ui"
+    namespace: "default"
+    chart: ../ui/chart
+    wait: true
+    timeout: 600
+    values:
+      - templates/components.yaml.gotmpl
+      - templates/ui.yaml.gotmpl
+      - templates/ingress.yaml.gotmpl
+      - app:
+          endpoints:
+            catalog: http://catalog
+            carts: http://carts
+            checkout: http://checkout
+            orders: http://orders
+PS C:\ShopOps\shopops> Check "HELMFILE SLIM CONFIGURATION" {
+    Get-Content .\src\app\helmfile.slim.yaml
+}
+
+========== HELMFILE SLIM CONFIGURATION ==========
+releases:
+  - name: "catalog"
+    namespace: "default"
+    chart: ../catalog/chart
+    wait: true
+    values:
+      - templates/components.yaml.gotmpl
+      - templates/catalog.yaml.gotmpl
+
+  - name: "ui"
+    namespace: "default"
+    chart: ../ui/chart
+    wait: true
+    timeout: 600
+    values:
+      - templates/components.yaml.gotmpl
+      - templates/ui.yaml.gotmpl
+      - templates/ingress.yaml.gotmpl
+      - retail:
+          ui:
+            endpoints:
+              catalog: http://catalog
+PS C:\ShopOps\shopops> Check "APP TEMPLATE FILES" {
+    Get-ChildItem .\src\app\templates -File -ErrorAction SilentlyContinue |
+        Select-Object -ExpandProperty FullName
+}
+
+========== APP TEMPLATE FILES ==========
+C:\ShopOps\shopops\src\app\templates\carts.yaml.gotmpl
+C:\ShopOps\shopops\src\app\templates\catalog.yaml.gotmpl
+C:\ShopOps\shopops\src\app\templates\checkout.yaml.gotmpl
+C:\ShopOps\shopops\src\app\templates\components.yaml.gotmpl
+C:\ShopOps\shopops\src\app\templates\ingress.yaml.gotmpl
+C:\ShopOps\shopops\src\app\templates\orders.yaml.gotmpl
+C:\ShopOps\shopops\src\app\templates\ui.yaml.gotmpl
+PS C:\ShopOps\shopops> # 5. APPLICATION CHARTS
+PS C:\ShopOps\shopops> $charts = @("ui", "catalog", "cart", "orders", "checkout")
+PS C:\ShopOps\shopops> foreach ($chart in $charts) {
+    Section "CHART: $chart"
+
+    Write-Host "--- Chart metadata ---"
+    Get-Content ".\src\$chart\chart\Chart.yaml" -ErrorAction SilentlyContinue
+
+    Write-Host "--- Values ---"
+    Get-Content ".\src\$chart\chart\values.yaml" -ErrorAction SilentlyContinue
+
+    Write-Host "--- Deployment template ---"
+    Get-Content ".\src\$chart\chart\templates\deployment.yaml" -ErrorAction SilentlyContinue
+
+    Write-Host "--- Service template ---"
+    Get-Content ".\src\$chart\chart\templates\service.yaml" -ErrorAction SilentlyContinue
+}
+
+========== CHART: ui ==========
+--- Chart metadata ---
+apiVersion: v2
+name: retail-store-sample-ui-chart
+description: A Helm chart for the AWS retail store containers sample application UI service
+type: application
+version: 1.6.3
+--- Values ---
+# Default values for ui.
+# This is a YAML-formatted file.
+# Declare variables to be passed into your templates.
+
+replicaCount: 1
+
+image:
+  repository: public.ecr.aws/aws-containers/retail-store-sample-ui
+  pullPolicy: IfNotPresent
+  tag:
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  # Specifies whether a service account should be created
+  create: true
+  # Annotations to add to the service account
+  annotations: {}
+  # The name of the service account to use.
+  # If not set and create is true, a name is generated using the fullname template
+  name: ""
+
+podAnnotations: {}
+
+podSecurityContext:
+  fsGroup: 1000
+
+securityContext:
+  capabilities:
+    drop:
+      - ALL
+    add:
+      - NET_BIND_SERVICE
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  runAsUser: 1000
+
+service:
+  type: ClusterIP
+  port: 80
+  # annotations: {}
+  # loadBalancerClass: ""
+  # nodePort: 30000
+
+resources:
+  limits:
+    memory: 512Mi
+  requests:
+    cpu: 128m
+    memory: 512Mi
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 50
+
+nodeSelector: {}
+
+tolerations: []
+
+affinity: {}
+
+topologySpreadConstraints: []
+
+metrics:
+  enabled: true
+  podAnnotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "8080"
+    prometheus.io/path: "/actuator/prometheus"
+
+configMap:
+  create: true
+  name: # if blank this will be generated
+
+app:
+  theme: default
+  endpoints: {}
+    #catalog: http://catalog:80
+    #carts: http://carts:80
+    #orders: http://orders:80
+    #checkout: http://checkout:80
+    #recommendations: http://recommendations:80
+  search:
+    enabled: false
+  chat:
+    enabled: false
+    provider: ""
+    model: ""
+    # temperature: 0.7
+    # maxTokens: 300
+    # prompt: |
+    #   This will override the default system prompt
+    bedrock:
+      region: ""
+    openai:
+      baseUrl: ""
+      # apiKey: ""
+
+## Ingress for load balancer
+ingress:
+  enabled: false
+  # className: ""
+  annotations: {}
+  #   alb.ingress.kubernetes.io/scheme: internet-facing
+  #   alb.ingress.kubernetes.io/target-type: ip
+  #   alb.ingress.kubernetes.io/healthcheck-path: /actuator/health/liveness
+  tls: []
+  #  - secretName: chart-example-tls
+  #    hosts:
+  #      - chart-example.local
+  hosts: []
+  #  - "chart-example.local"
+
+ingresses: []
+  # - name: default
+  #   className: ""
+  #   hosts: []
+  #   annotations: {}
+  #   tls: []
+
+ingresses:
+  []
+  # - name: default
+  #   className: ""
+  #   hosts: []
+  #   annotations: {}
+  #   tls: []
+
+istio:
+  enabled: false
+  hosts: []
+
+opentelemetry:
+  enabled: false
+  instrumentation: ""
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 2
+  maxUnavailable: 1
+--- Deployment template ---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "ui.fullname" . }}
+  labels:
+    {{- include "ui.labels" . | nindent 4 }}
+spec:
+{{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicaCount }}
+{{- end }}
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 1
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      {{- include "ui.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      {{- if or .Values.podAnnotations .Values.metrics.enabled }}
+      annotations:
+        {{- include "ui.podAnnotations" . | nindent 8 }}
+        {{- if and .Values.opentelemetry.enabled .Values.opentelemetry.instrumentation }}
+        instrumentation.opentelemetry.io/inject-sdk: {{ .Values.opentelemetry.instrumentation }}
+        {{- end }}
+      {{- end }}
+      labels:
+        {{- include "ui.selectorLabels" . | nindent 8 }}
+    spec:
+      {{- with .Values.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "ui.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: {{ "ui" }}
+          env:
+            - name: JAVA_OPTS
+              value: -XX:MaxRAMPercentage=75.0 -Djava.security.egd=file:/dev/urandom
+            - name: METADATA_KUBERNETES_POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: METADATA_KUBERNETES_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: METADATA_KUBERNETES_NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          envFrom:
+            - configMapRef:
+                name: {{ include "ui.configMapName" . }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.Version }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8080
+            initialDelaySeconds: 10
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - mountPath: /tmp
+              name: tmp-volume
+      volumes:
+        - name: tmp-volume
+          emptyDir:
+            medium: Memory
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+--- Service template ---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "ui.fullname" . }}
+  labels:
+    {{- include "ui.labels" . | nindent 4 }}
+  {{- with .Values.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- if .Values.service.loadBalancerClass }}
+  loadBalancerClass: {{ .Values.service.loadBalancerClass }}
+  {{- end }}
+  type: {{ .Values.service.type }}
+  ports:
+    - port: {{ .Values.service.port }}
+      targetPort: http
+      protocol: TCP
+      name: http
+      {{- if and (eq .Values.service.type "NodePort") .Values.service.nodePort }}
+      nodePort: {{ .Values.service.nodePort }}
+      {{- end }}
+  selector:
+    {{- include "ui.selectorLabels" . | nindent 4 }}
+
+========== CHART: catalog ==========
+--- Chart metadata ---
+apiVersion: v2
+name: retail-store-sample-catalog-chart
+description: >-
+  A Helm chart for the AWS retail store containers sample application catalog
+  service
+type: application
+version: 1.6.3
+--- Values ---
+# Default values for catalog.
+# This is a YAML-formatted file.
+# Declare variables to be passed into your templates.
+
+replicaCount: 1
+
+image:
+  repository: public.ecr.aws/aws-containers/retail-store-sample-catalog
+  pullPolicy: IfNotPresent
+  tag:
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  # Specifies whether a service account should be created
+  create: true
+  # Annotations to add to the service account
+  annotations: {}
+  # The name of the service account to use.
+  # If not set and create is true, a name is generated using the fullname template
+  name: ""
+
+podAnnotations: {}
+
+podSecurityContext:
+  fsGroup: 1000
+
+securityContext:
+  capabilities:
+    drop:
+      - ALL
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  runAsUser: 1000
+
+service:
+  type: ClusterIP
+  port: 80
+
+resources:
+  limits:
+    memory: 256Mi
+  requests:
+    cpu: 256m
+    memory: 256Mi
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 80
+  # targetMemoryUtilizationPercentage: 80
+
+nodeSelector: {}
+
+tolerations: []
+
+affinity: {}
+
+topologySpreadConstraints: []
+
+metrics:
+  enabled: true
+  podAnnotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "8080"
+    prometheus.io/path: "/metrics"
+
+configMap:
+  create: true
+  name:
+
+app:
+  persistence:
+    provider: in-memory
+    endpoint: ""
+    database: "catalog"
+
+    secret:
+      create: true
+      name: catalog-db
+      username: catalog
+      password: ""
+
+  search:
+    enabled: false
+    provider: self-hosted
+    endpoint: ""
+    index: products
+    username: admin
+    password: ""
+
+mysql:
+  create: false
+
+  image:
+    repository: public.ecr.aws/docker/library/mysql
+    pullPolicy: IfNotPresent
+    tag: "8.0"
+
+  service:
+    type: ClusterIP
+    port: 3306
+
+  podAnnotations: {}
+
+  nodeSelector: {}
+
+  tolerations: []
+
+  affinity: {}
+
+  persistentVolume:
+    enabled: false
+    annotations: {}
+    labels: {}
+    accessModes:
+      - ReadWriteOnce
+    size: 10Gi
+    storageClass: ""
+
+opensearch:
+
+  image:
+    repository: opensearchproject/opensearch
+    pullPolicy: IfNotPresent
+    tag: "3.5.0"
+
+  service:
+    type: ClusterIP
+    port: 9200
+
+  podAnnotations: {}
+
+  nodeSelector: {}
+
+  tolerations: []
+
+  affinity: {}
+
+  persistentVolume:
+    enabled: false
+    annotations: {}
+    labels: {}
+    accessModes:
+      - ReadWriteOnce
+    size: 10Gi
+    storageClass: ""
+
+securityGroups:
+  create: false
+  securityGroupIds: []
+
+opentelemetry:
+  enabled: false
+  instrumentation: ""
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 2
+  maxUnavailable: 1
+--- Deployment template ---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "catalog.fullname" . }}
+  labels:
+    {{- include "catalog.labels" . | nindent 4 }}
+spec:
+{{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicaCount }}
+{{- end }}
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 1
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      {{- include "catalog.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      {{- if or .Values.podAnnotations .Values.metrics.enabled }}
+      annotations:
+        {{- include "catalog.podAnnotations" . | nindent 8 }}
+        {{- if and .Values.opentelemetry.enabled .Values.opentelemetry.instrumentation }}
+        instrumentation.opentelemetry.io/inject-sdk: {{ .Values.opentelemetry.instrumentation }}
+        {{- end }}
+      {{- end }}
+      labels:
+        {{- include "catalog.selectorLabels" . | nindent 8 }}
+    spec:
+      {{- with .Values.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "catalog.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: {{ "catalog" }}
+          envFrom:
+            - configMapRef:
+                name: {{ include "catalog.configMapName" . }}
+            {{- if or (eq "mysql" .Values.app.persistence.provider) (.Values.app.search.enabled) }}
+            - secretRef:
+                name: {{ .Values.app.persistence.secret.name }}
+            {{- end }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.Version }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - mountPath: /tmp
+              name: tmp-volume
+      volumes:
+        - name: tmp-volume
+          emptyDir:
+            medium: Memory
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+--- Service template ---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "catalog.fullname" . }}
+  labels: {{- include "catalog.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - port: {{ .Values.service.port }}
+      targetPort: http
+      protocol: TCP
+      name: http
+  selector: {{- include "catalog.selectorLabels" . | nindent 4 }}
+
+========== CHART: cart ==========
+--- Chart metadata ---
+apiVersion: v2
+name: retail-store-sample-cart-chart
+description: >-
+  A Helm chart for the AWS retail store containers sample application carts
+  service
+type: application
+version: 1.6.3
+--- Values ---
+# Default values for carts.
+# This is a YAML-formatted file.
+# Declare variables to be passed into your templates.
+
+replicaCount: 1
+
+image:
+  repository: public.ecr.aws/aws-containers/retail-store-sample-cart
+  pullPolicy: IfNotPresent
+  tag:
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  # Specifies whether a service account should be created
+  create: true
+  # Annotations to add to the service account
+  annotations: {}
+  # The name of the service account to use.
+  # If not set and create is true, a name is generated using the fullname template
+  name: ""
+
+podAnnotations: {}
+
+podSecurityContext:
+  fsGroup: 1000
+
+securityContext:
+  capabilities:
+    drop:
+      - ALL
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  runAsUser: 1000
+
+service:
+  type: ClusterIP
+  port: 80
+
+resources:
+  limits:
+    memory: 512Mi
+  requests:
+    cpu: 256m
+    memory: 512Mi
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 80
+  # targetMemoryUtilizationPercentage: 80
+
+nodeSelector: {}
+
+tolerations: []
+
+affinity: {}
+
+topologySpreadConstraints: []
+
+metrics:
+  enabled: true
+  podAnnotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "8080"
+    prometheus.io/path: "/actuator/prometheus"
+
+configMap:
+  create: true
+  name:
+
+app:
+  persistence:
+    provider: in-memory
+    dynamodb:
+      tableName: Items
+      createTable: false
+
+dynamodb:
+  create: false
+
+  image:
+    repository: public.ecr.aws/aws-dynamodb-local/aws-dynamodb-local
+    pullPolicy: IfNotPresent
+    tag: "1.25.1"
+
+  service:
+    type: ClusterIP
+    port: 8000
+
+  podAnnotations: {}
+
+  nodeSelector: {}
+
+  tolerations: []
+
+  affinity: {}
+
+opentelemetry:
+  enabled: false
+  instrumentation: ""
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 2
+  maxUnavailable: 1
+--- Deployment template ---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "carts.fullname" . }}
+  labels:
+    {{- include "carts.labels" . | nindent 4 }}
+spec:
+{{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicaCount }}
+{{- end }}
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 1
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      {{- include "carts.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      {{- if or .Values.podAnnotations .Values.metrics.enabled }}
+      annotations:
+        {{- include "carts.podAnnotations" . | nindent 8 }}
+        {{- if and .Values.opentelemetry.enabled .Values.opentelemetry.instrumentation }}
+        instrumentation.opentelemetry.io/inject-sdk: {{ .Values.opentelemetry.instrumentation }}
+        {{- end }}
+      {{- end }}
+      labels:
+        {{- include "carts.selectorLabels" . | nindent 8 }}
+    spec:
+      {{- with .Values.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "carts.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: {{ "carts" }}
+          env:
+            - name: JAVA_OPTS
+              value: -XX:MaxRAMPercentage=75.0 -Djava.security.egd=file:/dev/urandom
+          envFrom:
+            - configMapRef:
+                name: {{ include "carts.configMapName" . }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.Version }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8080
+            initialDelaySeconds: 10
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - mountPath: /tmp
+              name: tmp-volume
+      volumes:
+        - name: tmp-volume
+          emptyDir:
+            medium: Memory
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+--- Service template ---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "carts.fullname" . }}
+  labels: {{- include "carts.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - port: {{ .Values.service.port }}
+      targetPort: http
+      protocol: TCP
+      name: http
+  selector: {{- include "carts.selectorLabels" . | nindent 4 }}
+
+========== CHART: orders ==========
+--- Chart metadata ---
+apiVersion: v2
+name: retail-store-sample-orders-chart
+description: >-
+  A Helm chart for the AWS retail store containers sample application orders
+  service
+type: application
+version: 1.6.3
+--- Values ---
+# Default values for orders.
+# This is a YAML-formatted file.
+# Declare variables to be passed into your templates.
+
+replicaCount: 1
+
+image:
+  repository: public.ecr.aws/aws-containers/retail-store-sample-orders
+  pullPolicy: IfNotPresent
+  tag:
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  # Specifies whether a service account should be created
+  create: true
+  # Annotations to add to the service account
+  annotations: {}
+  # The name of the service account to use.
+  # If not set and create is true, a name is generated using the fullname template
+  name: ""
+
+podAnnotations: {}
+
+podSecurityContext:
+  fsGroup: 1000
+
+securityContext:
+  capabilities:
+    drop:
+      - ALL
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  runAsUser: 1000
+
+service:
+  type: ClusterIP
+  port: 80
+
+resources:
+  limits:
+    memory: 512Mi
+  requests:
+    cpu: 256m
+    memory: 512Mi
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 80
+  # targetMemoryUtilizationPercentage: 80
+
+nodeSelector: {}
+
+tolerations: []
+
+affinity: {}
+
+topologySpreadConstraints: []
+
+metrics:
+  enabled: true
+  podAnnotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "8080"
+    prometheus.io/path: "/actuator/prometheus"
+
+configMap:
+  create: true
+  name:
+
+app:
+  persistence:
+    provider: 'in-memory'
+    endpoint: ''
+    database: 'orders'
+
+    secret:
+      create: true
+      name: orders-db
+      username: orders
+      password: ""
+
+  messaging:
+    provider: 'in-memory'
+
+    rabbitmq:
+      addresses: []
+
+      secret:
+        create: true
+        name: orders-rabbitmq
+        username: ""
+        password: ""
+
+postgresql:
+  create: false
+
+  image:
+    repository: public.ecr.aws/docker/library/postgres
+    pullPolicy: IfNotPresent
+    tag: "16.1"
+
+  service:
+    type: ClusterIP
+    port: 5432
+
+  podAnnotations: {}
+
+  nodeSelector: {}
+
+  tolerations: []
+
+  affinity: {}
+
+  persistentVolume:
+    enabled: false
+    annotations: {}
+    labels: {}
+    accessModes:
+      - ReadWriteOnce
+    size: 10Gi
+    # storageClass: gp2
+
+rabbitmq:
+  create: false
+
+  image:
+    repository: "public.ecr.aws/docker/library/rabbitmq"
+    pullPolicy: IfNotPresent
+    tag: "3-management"
+
+  service:
+    type: ClusterIP
+    amqp:
+      port: 5672
+    http:
+      port: 15672
+
+  podAnnotations: {}
+
+  nodeSelector: {}
+
+  tolerations: []
+
+  affinity: {}
+
+  persistentVolume:
+    enabled: false
+    annotations: {}
+    labels: {}
+    accessModes:
+      - ReadWriteOnce
+    size: 10Gi
+    # storageClass: gp2
+
+securityGroups:
+  create: false
+
+  securityGroupIds: []
+
+opentelemetry:
+  enabled: false
+  instrumentation: ""
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 2
+  maxUnavailable: 1
+--- Deployment template ---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "orders.fullname" . }}
+  labels:
+    {{- include "orders.labels" . | nindent 4 }}
+spec:
+{{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicaCount }}
+{{- end }}
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 1
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      {{- include "orders.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      {{- if or .Values.podAnnotations .Values.metrics.enabled }}
+      annotations:
+        {{- include "orders.podAnnotations" . | nindent 8 }}
+        {{- if and .Values.opentelemetry.enabled .Values.opentelemetry.instrumentation }}
+        instrumentation.opentelemetry.io/inject-sdk: {{ .Values.opentelemetry.instrumentation }}
+        {{- end }}
+      {{- end }}
+      labels:
+        {{- include "orders.selectorLabels" . | nindent 8 }}
+    spec:
+      {{- with .Values.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "orders.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: {{ "orders" }}
+          env:
+            - name: JAVA_OPTS
+              value: -XX:MaxRAMPercentage=75.0 -Djava.security.egd=file:/dev/urandom
+          envFrom:
+            {{- if (eq "rabbitmq" .Values.app.messaging.provider) }}
+            - secretRef:
+                name: {{ .Values.app.messaging.rabbitmq.secret.name }}
+            {{- end }}
+            {{- if (eq "postgres" .Values.app.persistence.provider) }}
+            - secretRef:
+                name: {{ .Values.app.persistence.secret.name }}
+            {{- end }}
+            - configMapRef:
+                name: {{ include "orders.configMapName" . }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.Version }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8080
+            initialDelaySeconds: 10
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - mountPath: /tmp
+              name: tmp-volume
+      volumes:
+        - name: tmp-volume
+          emptyDir:
+            medium: Memory
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+--- Service template ---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "orders.fullname" . }}
+  labels: {{- include "orders.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - port: {{ .Values.service.port }}
+      targetPort: http
+      protocol: TCP
+      name: http
+  selector: {{- include "orders.selectorLabels" . | nindent 4 }}
+
+========== CHART: checkout ==========
+--- Chart metadata ---
+apiVersion: v2
+name: retail-store-sample-checkout-chart
+description: >-
+  A Helm chart for the AWS retail store containers sample application checkout
+  service
+type: application
+version: 1.6.3
+--- Values ---
+# Default values for checkout.
+# This is a YAML-formatted file.
+# Declare variables to be passed into your templates.
+
+replicaCount: 1
+
+image:
+  repository: public.ecr.aws/aws-containers/retail-store-sample-checkout
+  pullPolicy: IfNotPresent
+  tag:
+
+imagePullSecrets: []
+nameOverride: ''
+fullnameOverride: ''
+
+serviceAccount:
+  # Specifies whether a service account should be created
+  create: true
+  # Annotations to add to the service account
+  annotations: {}
+  # The name of the service account to use.
+  # If not set and create is true, a name is generated using the fullname template
+  name: ''
+
+podAnnotations: {}
+
+podSecurityContext:
+  fsGroup: 1000
+
+securityContext:
+  capabilities:
+    drop:
+      - ALL
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  runAsUser: 1000
+
+service:
+  type: ClusterIP
+  port: 80
+
+resources:
+  limits:
+    memory: 256Mi
+  requests:
+    cpu: 128m
+    memory: 256Mi
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 80
+  # targetMemoryUtilizationPercentage: 80
+
+nodeSelector: {}
+
+tolerations: []
+
+affinity: {}
+
+topologySpreadConstraints: []
+
+metrics:
+  enabled: true
+  podAnnotations:
+    prometheus.io/scrape: 'true'
+    prometheus.io/port: '8080'
+    prometheus.io/path: '/metrics'
+
+configMap:
+  create: true
+  name:
+
+app:
+  persistence:
+    provider: 'in-memory'
+    redis:
+      endpoint: ''
+      tls: false
+
+  endpoints:
+    orders: ''
+
+redis:
+  create: false
+
+  image:
+    repository: redis
+    pullPolicy: IfNotPresent
+    tag: '6.0-alpine'
+
+  service:
+    type: ClusterIP
+    port: 6379
+
+  podAnnotations: {}
+
+  nodeSelector: {}
+
+  tolerations: []
+
+  affinity: {}
+
+securityGroups:
+  create: false
+
+  securityGroupIds: []
+
+opentelemetry:
+  enabled: false
+  instrumentation: ''
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 2
+  maxUnavailable: 1
+--- Deployment template ---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "checkout.fullname" . }}
+  labels:
+    {{- include "checkout.labels" . | nindent 4 }}
+spec:
+{{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicaCount }}
+{{- end }}
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 1
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      {{- include "checkout.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      {{- if or .Values.podAnnotations .Values.metrics.enabled }}
+      annotations:
+        {{- include "checkout.podAnnotations" . | nindent 8 }}
+        {{- if and .Values.opentelemetry.enabled .Values.opentelemetry.instrumentation }}
+        instrumentation.opentelemetry.io/inject-sdk: {{ .Values.opentelemetry.instrumentation }}
+        {{- end }}
+      {{- end }}
+      labels:
+        {{- include "checkout.selectorLabels" . | nindent 8 }}
+    spec:
+      {{- with .Values.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "checkout.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: {{ "checkout" }}
+          envFrom:
+            - configMapRef:
+                name: {{ include "checkout.configMapName" . }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.Version }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - mountPath: /tmp
+              name: tmp-volume
+      volumes:
+        - name: tmp-volume
+          emptyDir:
+            medium: Memory
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+--- Service template ---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "checkout.fullname" . }}
+  labels: {{- include "checkout.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - port: {{ .Values.service.port }}
+      targetPort: http
+      protocol: TCP
+      name: http
+  selector: {{- include "checkout.selectorLabels" . | nindent 4 }}
+PS C:\ShopOps\shopops> # 6. HELMFILE VALUE TEMPLATES
+PS C:\ShopOps\shopops> Check "HELMFILE VALUE TEMPLATES CONTENT" {
+    Get-ChildItem .\src\app\templates -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -notmatch "secret|credential|password" } |
+        ForEach-Object {
+            Write-Host "`n--- $($_.Name) ---"
+            Get-Content $_.FullName
+        }
+}
+
+========== HELMFILE VALUE TEMPLATES CONTENT ==========
+
+--- carts.yaml.gotmpl ---
+{{if env "TILT_MODE" }}
+image:
+  repository: retail-store-sample-cart
+  tag: dev
+{{end}}
+
+--- catalog.yaml.gotmpl ---
+{{if env "TILT_MODE" }}
+image:
+  repository: retail-store-sample-catalog
+  tag: dev
+{{end}}
+
+{{if env "RANDOM_PASSWORD" }}
+mysql:
+  secret:
+    password: {{ env "RANDOM_PASSWORD" | default "" }}
+{{end}}
+
+--- checkout.yaml.gotmpl ---
+{{if env "TILT_MODE" }}
+image:
+  repository: retail-store-sample-checkout
+  tag: dev
+{{end}}
+
+--- components.yaml.gotmpl ---
+image:
+  {{if env "IMAGE_TAG" }}
+  tag: {{ env "IMAGE_TAG" }}
+  {{end}}
+  {{if env "IMAGE_REPOSITORY" }}
+  repository: {{ env "IMAGE_REPOSITORY" }}
+  {{end}}
+  dummy: dummy
+
+--- ingress.yaml.gotmpl ---
+{{ if env "INGRESS" }}
+ingress:
+  enabled: ${ingress_enabled}
+  annotations:
+    kubernetes.io/ingress.class: nginx
+  hosts:
+    - localhost
+{{ end }}
+{{ if env "NODE_PORT" }}
+service:
+  type: NodePort
+  nodePort: {{ env "NODE_PORT" }}
+{{ end }}
+{{ if env "LOAD_BALANCER" }}
+service:
+  type: LoadBalancer
+{{ end }}
+
+--- orders.yaml.gotmpl ---
+{{if env "TILT_MODE" }}
+image:
+  repository: retail-store-sample-orders
+  tag: dev
+{{end}}
+
+{{if env "RANDOM_PASSWORD" }}
+postgresql:
+  secret:
+    password: {{ env "RANDOM_PASSWORD" | default "" }}
+{{end}}
+
+--- ui.yaml.gotmpl ---
+{{if env "TILT_MODE" }}
+image:
+  repository: retail-store-sample-ui
+  tag: dev
+{{end}}
+PS C:\ShopOps\shopops> # 7. IMAGE REFERENCES IN APPLICATION CONFIGURATION
+PS C:\ShopOps\shopops> Check "IMAGE REFERENCES" {
+    Get-ChildItem .\src -Recurse -File -Include *.yaml,*.yml,*.tpl,*.gotmpl |
+        Where-Object { $_.FullName -notmatch "\\.git\\" } |
+        Select-String -Pattern 'image:|repository:|tag:' |
+        Select-Object -First 150
+}
+
+========== IMAGE REFERENCES ==========
+
+src\app\chart\Chart.yaml:10:    repository: file://../../cart/chart
+src\app\chart\Chart.yaml:14:    repository: file://../../catalog/chart
+src\app\chart\Chart.yaml:18:    repository: file://../../checkout/chart
+src\app\chart\Chart.yaml:22:    repository: file://../../orders/chart
+src\app\chart\Chart.yaml:26:    repository: file://../../ui/chart
+src\app\templates\carts.yaml.gotmpl:2:image:
+src\app\templates\carts.yaml.gotmpl:3:  repository: retail-store-sample-cart
+src\app\templates\carts.yaml.gotmpl:4:  tag: dev
+src\app\templates\catalog.yaml.gotmpl:2:image:
+src\app\templates\catalog.yaml.gotmpl:3:  repository:
+retail-store-sample-catalog
+src\app\templates\catalog.yaml.gotmpl:4:  tag: dev
+src\app\templates\checkout.yaml.gotmpl:2:image:
+src\app\templates\checkout.yaml.gotmpl:3:  repository:
+retail-store-sample-checkout
+src\app\templates\checkout.yaml.gotmpl:4:  tag: dev
+src\app\templates\components.yaml.gotmpl:1:image:
+src\app\templates\components.yaml.gotmpl:3:  tag: {{ env "IMAGE_TAG" }}
+src\app\templates\components.yaml.gotmpl:6:  repository: {{ env
+"IMAGE_REPOSITORY" }}
+src\app\templates\orders.yaml.gotmpl:2:image:
+src\app\templates\orders.yaml.gotmpl:3:  repository:
+retail-store-sample-orders
+src\app\templates\orders.yaml.gotmpl:4:  tag: dev
+src\app\templates\ui.yaml.gotmpl:2:image:
+src\app\templates\ui.yaml.gotmpl:3:  repository: retail-store-sample-ui
+src\app\templates\ui.yaml.gotmpl:4:  tag: dev
+src\app\docker-compose.tracing.yml:22:    image:
+otel/opentelemetry-collector-contrib:0.102.0
+src\app\docker-compose.tracing.yml:35:    image: jaegertracing/all-in-one:1.57
+src\cart\chart\templates\tests\test-connection.yaml:12:      image: busybox
+src\cart\chart\templates\deployment.yaml:51:          image: "{{
+.Values.image.repository }}:{{ .Values.image.tag | default .Chart.Version }}"
+src\cart\chart\templates\dynamodb-deployment.yaml:28:          image: "{{
+.Values.dynamodb.image.repository }}:{{ .Values.dynamodb.image.tag }}"
+src\cart\chart\values.yaml:7:image:
+src\cart\chart\values.yaml:8:  repository:
+public.ecr.aws/aws-containers/retail-store-sample-cart
+src\cart\chart\values.yaml:10:  tag:
+src\cart\chart\values.yaml:85:  image:
+src\cart\chart\values.yaml:86:    repository:
+public.ecr.aws/aws-dynamodb-local/aws-dynamodb-local
+src\cart\chart\values.yaml:88:    tag: "1.25.1"
+src\cart\docker-compose.yml:37:    image: amazon/dynamodb-local:1.20.0
+src\catalog\chart\templates\tests\test-connection.yaml:12:      image: busybox
+src\catalog\chart\templates\deployment.yaml:52:          image: "{{
+.Values.image.repository }}:{{ .Values.image.tag | default .Chart.Version }}"
+src\catalog\chart\templates\mysql-statefulset.yaml:29:          image: "{{
+.Values.mysql.image.repository }}:{{ .Values.mysql.image.tag }}"
+src\catalog\chart\templates\opensearch-statefulset.yaml:29:          image:
+"{{ .Values.opensearch.image.repository }}:{{ .Values.opensearch.image.tag }}"
+src\catalog\chart\values.yaml:7:image:
+src\catalog\chart\values.yaml:8:  repository:
+public.ecr.aws/aws-containers/retail-store-sample-catalog
+src\catalog\chart\values.yaml:10:  tag:
+src\catalog\chart\values.yaml:98:  image:
+src\catalog\chart\values.yaml:99:    repository:
+public.ecr.aws/docker/library/mysql
+src\catalog\chart\values.yaml:101:    tag: "8.0"
+src\catalog\chart\values.yaml:126:  image:
+src\catalog\chart\values.yaml:127:    repository: opensearchproject/opensearch
+src\catalog\chart\values.yaml:129:    tag: "3.5.0"
+src\catalog\docker-compose.yml:42:    image: mariadb:10.9
+src\catalog\docker-compose.yml:73:    image:
+opensearchproject/opensearch:3.5.0
+src\catalog\openapi.yml:256:    model.Tag:
+src\checkout\chart\templates\tests\test-connection.yaml:12:      image:
+busybox
+src\checkout\chart\templates\deployment.yaml:48:          image: "{{
+.Values.image.repository }}:{{ .Values.image.tag | default .Chart.Version }}"
+src\checkout\chart\templates\redis-deployment.yaml:28:          image: "{{
+.Values.redis.image.repository }}:{{ .Values.redis.image.tag }}"
+src\checkout\chart\values.yaml:7:image:
+src\checkout\chart\values.yaml:8:  repository:
+public.ecr.aws/aws-containers/retail-store-sample-checkout
+src\checkout\chart\values.yaml:10:  tag:
+src\checkout\chart\values.yaml:88:  image:
+src\checkout\chart\values.yaml:89:    repository: redis
+src\checkout\chart\values.yaml:91:    tag: '6.0-alpine'
+src\checkout\docker-compose.yml:35:    image: redis:6.0-alpine
+src\orders\chart\templates\tests\test-connection.yaml:12:      image: busybox
+src\orders\chart\templates\deployment.yaml:59:          image: "{{
+.Values.image.repository }}:{{ .Values.image.tag | default .Chart.Version }}"
+src\orders\chart\templates\postgresql-statefulset.yaml:29:          image:
+"{{ .Values.postgresql.image.repository }}:{{ .Values.postgresql.image.tag }}"
+src\orders\chart\templates\rabbitmq-statefulset.yaml:29:          image: "{{
+.Values.rabbitmq.image.repository }}:{{ .Values.rabbitmq.image.tag }}"
+src\orders\chart\values.yaml:7:image:
+src\orders\chart\values.yaml:8:  repository:
+public.ecr.aws/aws-containers/retail-store-sample-orders
+src\orders\chart\values.yaml:10:  tag:
+src\orders\chart\values.yaml:102:  image:
+src\orders\chart\values.yaml:103:    repository:
+public.ecr.aws/docker/library/postgres
+src\orders\chart\values.yaml:105:    tag: "16.1"
+src\orders\chart\values.yaml:131:  image:
+src\orders\chart\values.yaml:132:    repository:
+"public.ecr.aws/docker/library/rabbitmq"
+src\orders\chart\values.yaml:134:    tag: "3-management"
+src\orders\docker-compose.yml:50:    image: postgres:16.1
+src\orders\docker-compose.yml:70:    image: rabbitmq:3-management
+src\ui\chart\templates\tests\test-connection.yaml:12:      image: busybox
+src\ui\chart\templates\deployment.yaml:63:          image: "{{
+.Values.image.repository }}:{{ .Values.image.tag | default .Chart.Version }}"
+src\ui\chart\values.yaml:7:image:
+src\ui\chart\values.yaml:8:  repository:
+public.ecr.aws/aws-containers/retail-store-sample-ui
+src\ui\chart\values.yaml:10:  tag:
+
+
+PS C:\ShopOps\shopops> # 8. ECR REPOSITORIES AND IMAGES
+PS C:\ShopOps\shopops> Check "ECR REPOSITORIES" {
+    aws ecr describe-repositories `
+        --region us-east-1 `
+        --query "repositories[].{Name:repositoryName,URI:repositoryUri}" `
+        --output table
+}
+
+========== ECR REPOSITORIES ==========
+
+PS C:\ShopOps\shopops> Check "ECR IMAGE COUNTS" {
+    $repos = aws ecr describe-repositories `
+        --region us-east-1 `
+        --query "repositories[].repositoryName" `
+        --output text
+
+    foreach ($repo in ($repos -split '\s+')) {
+        if ($repo) {
+            Write-Host "`nRepository: $repo"
+            aws ecr list-images `
+                --repository-name $repo `
+                --region us-east-1 `
+                --query "imageIds" `
+                --output table
+        }
+    }
+}
+
+========== ECR IMAGE COUNTS ==========
+
+Repository: retail-store-sample-catalog
+
+
+Repository: retail-store-sample-ui
+
+
+Repository: retail-store-sample-orders
+
+
+Repository: retail-store-sample-checkout
+
+
+Repository: retail-store-sample-cart
+
+PS C:\ShopOps\shopops> # 9. DYNAMODB CARTS TABLE
+PS C:\ShopOps\shopops> Check "DYNAMODB CARTS TABLE" {
+    aws dynamodb describe-table `
+        --table-name carts `
+        --region us-east-1 `
+        --query "Table.{Name:TableName,Status:TableStatus,KeySchema:KeySchema}" `
+        --output json
+}
+
+========== DYNAMODB CARTS TABLE ==========
+
+PS C:\ShopOps\shopops> # 10. APPLICATION DEPENDENCY CHART TEMPLATES
+PS C:\ShopOps\shopops> Check "DEPENDENCY TEMPLATES" {
+    Get-ChildItem .\src -Recurse -File -Include *mysql*,*redis*,*postgresql*,*rabbitmq*,*dynamodb* |
+        Select-Object -ExpandProperty FullName
+}
+
+========== DEPENDENCY TEMPLATES ==========
+C:\ShopOps\shopops\src\cart\chart\templates\dynamodb-deployment.yaml
+C:\ShopOps\shopops\src\cart\chart\templates\dynamodb-service.yaml
+C:\ShopOps\shopops\src\cart\src\main\java\com\amazon\sample\carts\config\DynamoDBConfiguration.java
+C:\ShopOps\shopops\src\cart\src\main\java\com\amazon\sample\carts\config\DynamoDBProperties.java
+C:\ShopOps\shopops\src\cart\src\main\java\com\amazon\sample\carts\services\DynamoDBCartService.java
+C:\ShopOps\shopops\src\cart\src\test\java\com\amazon\sample\carts\services\DynamoDBCartServiceIntegrationTest.java
+C:\ShopOps\shopops\src\catalog\chart\templates\mysql-service.yaml
+C:\ShopOps\shopops\src\catalog\chart\templates\mysql-statefulset.yaml
+C:\ShopOps\shopops\src\checkout\chart\templates\redis-deployment.yaml
+C:\ShopOps\shopops\src\checkout\chart\templates\redis-service.yaml
+C:\ShopOps\shopops\src\checkout\src\checkout\repositories\RedisCheckoutRepository.ts
+C:\ShopOps\shopops\src\orders\chart\templates\postgresql-service.yaml
+C:\ShopOps\shopops\src\orders\chart\templates\postgresql-statefulset.yaml
+C:\ShopOps\shopops\src\orders\chart\templates\rabbitmq-secret.yaml
+C:\ShopOps\shopops\src\orders\chart\templates\rabbitmq-service.yaml
+C:\ShopOps\shopops\src\orders\chart\templates\rabbitmq-statefulset.yaml
+C:\ShopOps\shopops\src\orders\src\main\java\com\amazon\sample\orders\config\messaging\RabbitMQMessagingConfig.java
+C:\ShopOps\shopops\src\orders\src\main\java\com\amazon\sample\orders\config\messaging\RabbitMQProperties.java
+C:\ShopOps\shopops\src\orders\src\main\java\com\amazon\sample\orders\messaging\rabbitmq\RabbitMQMessagingProvider.java
+PS C:\ShopOps\shopops> Stop-Transcript
+**********************
+Windows PowerShell transcript end
+End time: 20261201135825
+**********************
